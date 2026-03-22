@@ -67,6 +67,7 @@ import {
   Check,
   ExternalLink,
   X,
+  Trash2,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { 
@@ -299,6 +300,13 @@ export default function App() {
               setCurrentTab('campaigns');
             }}
             onCreatePool={() => setCurrentTab('ai-assistant')}
+            onDeletePool={(poolId: string) => {
+              setGlobalPools(prev => prev.filter(p => p.id !== poolId));
+              if (selectedPoolIdForCampaign === poolId) {
+                const remaining = globalPools.filter(p => p.id !== poolId);
+                if (remaining.length > 0) setSelectedPoolIdForCampaign(remaining[0].id);
+              }
+            }}
           />
         )}
         {currentTab === 'campaigns' && (
@@ -312,6 +320,11 @@ export default function App() {
             onPoolSelect={setSelectedPoolIdForCampaign}
             onCampaignLaunched={(campaign: any) => {
               setGlobalCampaignHistory(prev => [campaign, ...prev]);
+              setGlobalPools(prev => prev.map(pool =>
+                pool.id === (campaign.poolId || selectedPoolIdForCampaign)
+                  ? { ...pool, activeCampaigns: pool.activeCampaigns + 1, lastUpdated: 'Just now' }
+                  : pool
+              ));
             }}
           />
         )}
@@ -2114,12 +2127,15 @@ const TalentPoolsView: React.FC<{
   pools: any[];
   onLaunchCampaign: (poolId: string) => void;
   onCreatePool: () => void;
-}> = ({ pools, onLaunchCampaign, onCreatePool }) => {
+  onDeletePool: (poolId: string) => void;
+}> = ({ pools, onLaunchCampaign, onCreatePool, onDeletePool }) => {
   const [searchQuery, setSearchQuery] = React.useState('');
   const [filterLocation, setFilterLocation] = React.useState('All');
   const [filterEngagement, setFilterEngagement] = React.useState('All');
   const [viewingPool, setViewingPool] = React.useState<any>(null);
   const [editingPool, setEditingPool] = React.useState<any>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null);
+  const confirmDeletePool = pools.find(p => p.id === confirmDeleteId);
 
   const filteredPools = pools.filter(p => {
     const matchSearch = !searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase());
@@ -2235,13 +2251,13 @@ const TalentPoolsView: React.FC<{
                       <p className="text-xs text-slate-500">Owner: <span className="font-medium text-slate-700">{pool.owner}</span></p>
                       <p className="text-xs text-slate-400">Last updated: {pool.lastUpdated}</p>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 mt-auto">
-                      <button onClick={() => setViewingPool(pool)} className="px-2 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50">View Pool</button>
-                      <button onClick={() => onLaunchCampaign(pool.id)}
-                        className="px-2 py-1.5 text-xs font-semibold border border-teal-200 rounded-lg text-teal-700 hover:bg-teal-50 transition-colors">
-                        Launch Campaign
+                    <div className="grid grid-cols-2 gap-2 mt-auto">
+                      <button onClick={() => setViewingPool(pool)} className="px-2 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 transition-colors">View Pool</button>
+                      <button onClick={() => onLaunchCampaign(pool.id)} className="px-2 py-1.5 text-xs font-semibold border border-teal-200 rounded-lg text-teal-700 hover:bg-teal-50 transition-colors">Launch Campaign</button>
+                      <button onClick={() => setEditingPool(pool)} className="px-2 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 transition-colors">Edit Pool</button>
+                      <button onClick={() => setConfirmDeleteId(pool.id)} className="px-2 py-1.5 text-xs font-semibold border border-red-200 rounded-lg text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center gap-1">
+                        <Trash2 size={12} /> Delete
                       </button>
-                      <button onClick={() => setEditingPool(pool)} className="px-2 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50">Edit Pool</button>
                     </div>
                   </motion.div>
                 ))}
@@ -2406,6 +2422,50 @@ const TalentPoolsView: React.FC<{
           </div>
         </div>
       )}
+
+      {/* ── Delete Confirmation Modal ── */}
+      {confirmDeleteId && confirmDeletePool && (
+        <>
+          <div onClick={() => setConfirmDeleteId(null)} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.45)', zIndex:60, backdropFilter:'blur(2px)' }} />
+          <div style={{ position:'fixed', top:'50%', left:'50%', transform:'translate(-50%,-50%)', background:'white', borderRadius:'20px', padding:'32px', width:'420px', zIndex:70, boxShadow:'0 25px 60px rgba(0,0,0,0.2)', display:'flex', flexDirection:'column', gap:'20px' }}>
+            <div style={{ width:'56px', height:'56px', background:'#fef2f2', borderRadius:'16px', display:'flex', alignItems:'center', justifyContent:'center' }}>
+              <Trash2 size={26} color="#dc2626" />
+            </div>
+            <div>
+              <h3 style={{ fontSize:'18px', fontWeight:'700', color:'#1e293b', margin:'0 0 6px' }}>Delete Pool?</h3>
+              <p style={{ fontSize:'14px', color:'#64748b', margin:0, lineHeight:'1.6' }}>
+                Are you sure you want to delete{' '}
+                <strong style={{ color:'#1e293b' }}>"{confirmDeletePool.name}"</strong>? This will remove:
+              </p>
+            </div>
+            <div style={{ background:'#fef2f2', borderRadius:'12px', padding:'14px 16px', display:'flex', flexDirection:'column', gap:'8px' }}>
+              {[
+                `${confirmDeletePool.candidatesCount} candidates from this pool`,
+                `${confirmDeletePool.activeCampaigns} active campaign(s) linked`,
+                'Pool from Campaign dropdown',
+                'All pool stats and history',
+              ].map((item, i) => (
+                <div key={i} style={{ display:'flex', alignItems:'center', gap:'8px', fontSize:'13px', color:'#dc2626' }}>
+                  <X size={12} /> <span>{item}</span>
+                </div>
+              ))}
+            </div>
+            <p style={{ fontSize:'12px', color:'#94a3b8', margin:0, fontStyle:'italic' }}>⚠️ This action cannot be undone.</p>
+            <div style={{ display:'flex', gap:'10px' }}>
+              <button
+                onClick={() => { onDeletePool(confirmDeleteId); setConfirmDeleteId(null); setViewingPool(null); setEditingPool(null); }}
+                style={{ flex:1, padding:'12px', background:'#dc2626', color:'white', border:'none', borderRadius:'10px', fontSize:'14px', fontWeight:'700', cursor:'pointer' }}>
+                Yes, Delete Pool
+              </button>
+              <button
+                onClick={() => setConfirmDeleteId(null)}
+                style={{ flex:1, padding:'12px', background:'white', color:'#475569', border:'1px solid #e2e8f0', borderRadius:'10px', fontSize:'14px', fontWeight:'600', cursor:'pointer' }}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 };
@@ -2539,6 +2599,7 @@ const CampaignsView: React.FC<{
     await new Promise(r => setTimeout(r, 1200));
     onCampaignLaunched({
       id: `camp-${Date.now()}`,
+      poolId: selectedPool.id,
       poolName: selectedPool.name,
       subject,
       audienceCount: selectedPool.count,
